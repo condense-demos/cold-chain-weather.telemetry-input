@@ -14,7 +14,9 @@ telematics gateway (TCP, NDJSON)  ──►  [this connector]  ──►  cw.tel
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `TCP_HOST` / `TCP_PORT` | `localhost` / `9100` | Gateway to connect to |
+| `TCP_MODE` | `client` | `client`: dial out to a gateway at `TCP_HOST`/`TCP_PORT`. `listen`: **expose a TCP port** (`LISTEN_PORT`, default `9100`) and let the telemetry source connect in and push (use this on Condense) |
+| `TCP_HOST` / `TCP_PORT` | `localhost` / `9100` | Gateway to connect to (client mode) |
+| `LISTEN_PORT` | `9100` | Port to expose (listen mode). Every source must send `AUTH <TCP_AUTH_TOKEN>` first |
 | `TOPIC_TELEMETRY` | `cw.telemetry.raw` | Output topic |
 | `TCP_AUTH_TOKEN` | – | Sent as the first line `AUTH <token>` if the gateway requires it |
 | `FLUSH_MS` | `250` | Micro-batch interval for producing |

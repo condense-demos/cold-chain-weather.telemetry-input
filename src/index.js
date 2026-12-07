@@ -1,6 +1,8 @@
 // INPUT CONNECTOR #1 — TCP telemetry
-// Connects to a telematics gateway that pushes newline-delimited JSON over TCP,
-// validates each record, stamps lineage metadata and produces to Kafka.
+// Receives newline-delimited JSON telemetry over TCP, validates each record, stamps lineage metadata and produces to Kafka.
+// Two modes (TCP_MODE):
+//   listen (default for push sources) : this connector exposes a TCP port; the telematics source connects in and pushes.
+//   client                            : this connector dials out to a gateway that streams to whoever connects.
 import net from 'node:net';
 import { env, envNum, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, startHealth, onShutdown } from './common.js';
 import pkg from '../package.json' with { type: 'json' };
@@ -9,7 +11,9 @@ const HOST = env('TCP_HOST', 'localhost');
 const PORT = envNum('TCP_PORT', 9100);
 const TOPIC = env('TOPIC_TELEMETRY', 'cw.telemetry.raw');
 const FLUSH_MS = envNum('FLUSH_MS', 250);
-const AUTH_TOKEN = env('TCP_AUTH_TOKEN', ''); // sent as the first line `AUTH <token>` if the gateway requires it
+const AUTH_TOKEN = env('TCP_AUTH_TOKEN', ''); // client mode: sent as first line `AUTH <token>`. listen mode: required from every pushing source.
+const MODE = env('TCP_MODE', 'client'); // client | listen
+const LISTEN_PORT = envNum('LISTEN_PORT', 9100);
 
 const k = kafka('cw-telemetry-input');
 const producer = k.producer();
@@ -44,6 +48,31 @@ async function flush() {
   }
 }
 
+function serve() {
+  const server = net.createServer((sock) => {
+    const peer = `${sock.remoteAddress}:${sock.remotePort}`;
+    let pending = '';
+    let authed = !AUTH_TOKEN;
+    const timer = AUTH_TOKEN ? setTimeout(() => { log('warn', 'auth timeout, dropping source', { peer }); sock.destroy(); }, 5000) : null;
+    sock.setEncoding('utf8');
+    if (authed) { connected++; log('info', 'source connected', { peer, sources: connected }); }
+    sock.on('data', (chunk) => {
+      pending += chunk;
+      let i;
+      while ((i = pending.indexOf('\n')) >= 0) {
+        const line = pending.slice(0, i); pending = pending.slice(i + 1);
+        if (!authed) {
+          if (line.trim() === `AUTH ${AUTH_TOKEN}`) { authed = true; clearTimeout(timer); connected++; log('info', 'source connected and authenticated', { peer, sources: connected }); }
+          else { log('warn', 'bad auth token, dropping source', { peer }); sock.destroy(); return; }
+        } else handleLine(line);
+      }
+    });
+    sock.on('error', (e) => log('warn', 'source socket error', { peer, err: e.code || String(e) }));
+    sock.on('close', () => { clearTimeout(timer); if (authed) { connected = Math.max(0, connected - 1); log('info', 'source disconnected', { peer, sources: connected }); } });
+  });
+  server.listen(LISTEN_PORT, () => log('info', 'TCP listener open, waiting for telemetry sources to push', { port: LISTEN_PORT, auth: !!AUTH_TOKEN }));
+}
+
 function connect() {
   const sock = net.connect({ host: HOST, port: PORT });
   let pending = '';
@@ -66,9 +95,9 @@ function connect() {
 await ensureTopics(k, [TOPIC]);
 enforceRetention(k, [TOPIC]);
 await producer.connect();
-startHealth(() => ({ version: pkg.version, connected, received, rejected, produced }));
+startHealth(() => ({ version: pkg.version, mode: MODE, connected, received, rejected, produced }));
 setInterval(flush, FLUSH_MS);
 setInterval(() => log('info', 'stats', { received, rejected, produced }), 30000);
-connect();
-log('info', 'telemetry input started', { version: pkg.version, topic: TOPIC });
+if (MODE === 'listen') serve(); else connect();
+log('info', 'telemetry input started', { version: pkg.version, topic: TOPIC, mode: MODE });
 onShutdown(async () => { await flush(); await producer.disconnect(); });
