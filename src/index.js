@@ -2,7 +2,7 @@
 // Connects to a telematics gateway that pushes newline-delimited JSON over TCP,
 // validates each record, stamps lineage metadata and produces to Kafka.
 import net from 'node:net';
-import { env, envNum, log, logProduced, LOG_EVENTS, kafka, ensureTopics, startHealth, onShutdown } from './common.js';
+import { env, envNum, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, startHealth, onShutdown } from './common.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const HOST = env('TCP_HOST', 'localhost');
@@ -64,6 +64,7 @@ function connect() {
 }
 
 await ensureTopics(k, [TOPIC]);
+enforceRetention(k, [TOPIC]);
 await producer.connect();
 startHealth(() => ({ version: pkg.version, connected, received, rejected, produced }));
 setInterval(flush, FLUSH_MS);
