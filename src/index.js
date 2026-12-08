@@ -4,7 +4,7 @@
 //   listen (default for push sources) : this connector exposes a TCP port; the telematics source connects in and pushes.
 //   client                            : this connector dials out to a gateway that streams to whoever connects.
 import net from 'node:net';
-import { env, envNum, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, startHealth, onShutdown } from './common.js';
+import { env, envNum, envBool, log, enforceRetention, logProduced, LOG_EVENTS, kafka, ensureTopics, startHealth, onShutdown } from './common.js';
 import pkg from '../package.json' with { type: 'json' };
 
 const HOST = env('TCP_HOST', 'localhost');
@@ -96,7 +96,16 @@ function connect() {
 await ensureTopics(k, [TOPIC]);
 enforceRetention(k, [TOPIC]);
 await producer.connect();
-startHealth(() => ({ version: pkg.version, mode: MODE, connected, received, rejected, produced }));
+// HTTP ingest on the health/HTTP port: POST NDJSON or a JSON array. Use when only an HTTPS ingress path is available.
+const httpIngest = (text) => {
+  const t = text.trim();
+  const lines = t.startsWith('[') ? JSON.parse(t).map((r) => JSON.stringify(r)) : t.split('\n');
+  const before = received;
+  for (const l of lines) handleLine(l);
+  if (LOG_EVENTS) log('info', 'RECEIVED via HTTP ingest', { records: received - before, vehicles: [...new Set(lines.map((l) => { try { return JSON.parse(l).vehicleId; } catch { return null; } }).filter(Boolean))].join(',') });
+  return received - before;
+};
+startHealth(() => ({ version: pkg.version, mode: MODE, connected, received, rejected, produced }), envBool('HTTP_INGEST', true) ? httpIngest : null);
 setInterval(flush, FLUSH_MS);
 setInterval(() => log('info', 'stats', { received, rejected, produced }), 30000);
 if (MODE === 'listen') serve(); else connect();

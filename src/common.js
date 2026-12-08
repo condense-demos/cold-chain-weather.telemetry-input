@@ -72,14 +72,24 @@ export async function waitForTopics(k, topics, { pollMs = 5000, timeoutMs = 0 } 
 }
 
 /** Liveness/readiness probe for container platforms. */
-export function startHealth(getStatus = () => ({})) {
+export function startHealth(getStatus = () => ({}), onIngest = null) {
   const port = envNum('HEALTH_PORT', 8080);
+  const token = env('TCP_AUTH_TOKEN', '');
   http
     .createServer((req, res) => {
-      res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, service: SERVICE, ...getStatus() }));
+      const send = (code, body) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+      // HTTP ingest (optional): POST telemetry as newline-delimited JSON or a JSON array, any path, bearer token = TCP_AUTH_TOKEN.
+      // Lets a source push over the HTTPS ingress when a raw TCP port is not available.
+      if (req.method === 'POST' && onIngest) {
+        if (token && req.headers.authorization !== `Bearer ${token}`) return send(401, { error: 'unauthorized' });
+        let size = 0; const chunks = [];
+        req.on('data', (c) => { size += c.length; if (size > 2_000_000) req.destroy(); else chunks.push(c); });
+        req.on('end', () => { try { send(200, { accepted: onIngest(Buffer.concat(chunks).toString('utf8')) }); } catch (e) { send(400, { error: String(e) }); } });
+        return;
+      }
+      send(200, { ok: true, service: SERVICE, ...getStatus() });
     })
-    .listen(port, () => log('info', 'health endpoint up', { port }));
+    .listen(port, () => log('info', 'health endpoint up', { port, httpIngest: !!onIngest }));
 }
 
 export function onShutdown(fn) {

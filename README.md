@@ -14,6 +14,7 @@ telematics gateway (TCP, NDJSON)  ──►  [this connector]  ──►  cw.tel
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `HTTP_INGEST` | `true` | Also accept telemetry over HTTP on the connector's HTTP port (`HEALTH_PORT`, default 8080): `POST` newline-delimited JSON or a JSON array to any path with `Authorization: Bearer <TCP_AUTH_TOKEN>`. Use it when only an HTTPS ingress path is available |
 | `TCP_MODE` | `client` | `client`: dial out to a gateway at `TCP_HOST`/`TCP_PORT`. `listen`: **expose a TCP port** (`LISTEN_PORT`, default `9100`) and let the telemetry source connect in and push (use this on Condense) |
 | `TCP_HOST` / `TCP_PORT` | `localhost` / `9100` | Gateway to connect to (client mode) |
 | `LISTEN_PORT` | `$tcpPortNumber`, else `9100` | On Condense, turn on the app's **TCP** toggle: the platform injects the locked variable `tcpPortNumber` and the connector listens on it. Locally, `LISTEN_PORT` overrides it. |
