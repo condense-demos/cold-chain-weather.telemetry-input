@@ -13,7 +13,8 @@ const TOPIC = env('TOPIC_TELEMETRY', 'cw.telemetry.raw');
 const FLUSH_MS = envNum('FLUSH_MS', 250);
 const AUTH_TOKEN = env('TCP_AUTH_TOKEN', ''); // client mode: sent as first line `AUTH <token>`. listen mode: required from every pushing source.
 const MODE = env('TCP_MODE', 'client'); // client | listen
-const LISTEN_PORT = envNum('LISTEN_PORT', 9100);
+// Condense's TCP toggle injects the locked variable tcpPortNumber; LISTEN_PORT overrides it for local runs.
+const LISTEN_PORT = envNum('LISTEN_PORT', env('tcpPortNumber', 9100));
 
 const k = kafka('cw-telemetry-input');
 const producer = k.producer();
